@@ -15,6 +15,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
 
     private var activePet: PetAsset?
     private var activeWord: ScopedDictionaryEntry?
+    private var correctionController: DictionaryCorrectionController?
+
+    @MainActor @objc func correctCurrentWord() {
+        guard let visibleWord = activeWord,
+              let pack = store.dictionaries.first(where: { $0.id == visibleWord.dictionaryID }),
+              let original = pack.entries.first(where: { $0.term == visibleWord.entry.term }) else {
+            let alert = NSAlert()
+            alert.messageText = "请先打开词典中的单词卡"
+            alert.informativeText = "当前纠错入口用于词典条目；我的生词可在配置中心编辑。"
+            alert.runModal()
+            return
+        }
+        let word = ScopedDictionaryEntry(dictionaryID: pack.id, dictionaryName: pack.name, entry: original)
+        if let existing = correctionController, existing.window?.isVisible == true {
+            existing.showWindow(nil); NSApp.activate(ignoringOtherApps: true); return
+        }
+        correctionController = DictionaryCorrectionController(store: store, word: word) { [weak self] entry in
+            guard let self, self.activeWord?.statKey == word.statKey else { return }
+            self.exampleTranslationTask?.cancel()
+            var updated = word
+            updated.entry = entry
+            self.activeWord = updated
+            self.exampleTranslationStatus = nil
+            self.renderVocabularyCard(updated)
+        }
+        correctionController?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
     private var vocabularyAnswerRevealed = false
     private var exampleTranslationTask: Task<Void, Never>?
     private var exampleTranslationStatus: String?

@@ -479,6 +479,12 @@ final class PetContentView: NSView {
         word.image = NSImage(systemSymbolName: "character.book.closed", accessibilityDescription: nil)
         word.target = self
         menu.addItem(word)
+        if vocabularyEntry != nil {
+            let correction = NSMenuItem(title: "纠错当前单词…", action: #selector(AppDelegate.correctCurrentWord), keyEquivalent: "")
+            correction.image = NSImage(systemSymbolName: "text.badge.checkmark", accessibilityDescription: nil)
+            correction.target = NSApp.delegate
+            menu.addItem(correction)
+        }
         let settings = NSMenuItem(title: "配置中心…", action: #selector(openPetSettings), keyEquivalent: "")
         settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settings.target = self
