@@ -30,10 +30,37 @@ enum DictionaryCorrectionRegression {
         precondition(restarted.dictionaries.first { $0.id == pack.id }?.entries == [corrected])
         let progressAfter = try Data(contentsOf: store.progressURL)
         precondition(progressAfter == progress)
+        // Imported filenames need not equal pack IDs. Replace the actual source.
+        let alternate = store.dictionariesURL.appendingPathComponent("z-imported.json")
+        try FileManager.default.moveItem(at: file, to: alternate)
+        var currentForRename = scoped
+        currentForRename.entry = corrected
+        var renamedProposal = proposed
+        renamedProposal.entry.hint = "filename regression"
+        try store.acceptCorrection(renamedProposal, for: currentForRename)
+        let afterRename = try AppDataStore(root: root)
+        precondition(afterRename.dictionaries.first { $0.id == pack.id }?.entries == [renamedProposal.entry])
+        precondition(!FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.moveItem(at: alternate, to: file)
+        // Restore this fixture through the same checked save path.
+        var renamedScoped = scoped
+        renamedScoped.entry = renamedProposal.entry
+        try store.acceptCorrection(proposed, for: renamedScoped)
+        let unsafe = DictionaryPack(id: "../settings", name: "unsafe", entries: [original])
+        let unsafeFile = store.dictionariesURL.appendingPathComponent("unsafe.json")
+        try JSONFileStore.save(unsafe, to: unsafeFile)
+        store.dictionaries.append(unsafe)
+        let settingsBefore = try Data(contentsOf: store.settingsURL)
+        do {
+            try store.acceptCorrection(proposed, for: ScopedDictionaryEntry(dictionaryID: unsafe.id, dictionaryName: unsafe.name, entry: original))
+            preconditionFailure("Unsafe ID accepted")
+        } catch { precondition(error is CaptureError) }
+        let settingsAfter = try Data(contentsOf: store.settingsURL)
+        precondition(settingsBefore == settingsAfter)
         let backups = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("CorrectionBackups"), includingPropertiesForKeys: nil)
-        precondition(backups.count == 1)
-        let backup = try JSONFileStore.decoder.decode(DictionaryPack.self, from: Data(contentsOf: backups[0]))
-        precondition(backup == pack)
+        precondition(backups.count == 3)
+        let backupsDecoded = try backups.map { try JSONFileStore.decoder.decode(DictionaryPack.self, from: Data(contentsOf: $0)) }
+        precondition(backupsDecoded.contains(pack))
         do { try store.acceptCorrection(proposal, for: scoped); preconditionFailure("Stale edit accepted") }
         catch { precondition(error is CaptureError) }
         var invalid = proposed

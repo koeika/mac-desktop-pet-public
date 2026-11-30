@@ -69,7 +69,32 @@ extension AppDataStore {
         }
         var updated = dictionaries[index]
         updated.entries[position] = correction.entry
-        let target = dictionariesURL.appendingPathComponent("\(updated.id).json")
+        guard !updated.id.isEmpty, !updated.id.contains("/"), !updated.id.contains("\\"),
+              updated.id != ".", updated.id != ".." else {
+            throw CaptureError.invalid("词典 ID 无效，已取消保存。")
+        }
+        let directory = dictionariesURL.resolvingSymlinksInPath().standardizedFileURL
+        let files = try FileManager.default.contentsOfDirectory(at: dictionariesURL, includingPropertiesForKeys: nil)
+        let sources = files.filter { url in
+            guard url.pathExtension == "json", let data = try? Data(contentsOf: url),
+                  let pack = try? JSONFileStore.decoder.decode(DictionaryPack.self, from: data) else { return false }
+            return pack.id == updated.id
+        }
+        guard sources.count <= 1, sources.count == 1 || isBuiltInDictionary(updated.id) else {
+            throw CaptureError.invalid("词典源文件缺失或 ID 重复，已取消保存。")
+        }
+        let target = sources.first ?? dictionariesURL.appendingPathComponent("\(updated.id).json")
+        guard target.resolvingSymlinksInPath().deletingLastPathComponent().standardizedFileURL == directory else {
+            throw CaptureError.invalid("词典文件不在词典目录中，已取消保存。")
+        }
+        if let source = sources.first {
+            let disk = try JSONFileStore.decoder.decode(DictionaryPack.self, from: Data(contentsOf: source))
+            guard disk == dictionaries[index] else {
+                throw CaptureError.invalid("磁盘词典已变化，请重新载入后纠错。")
+            }
+        } else if FileManager.default.fileExists(atPath: target.path) {
+            throw CaptureError.invalid("目标文件被其他内容占用，已取消保存。")
+        }
         let backups = rootURL.appendingPathComponent("CorrectionBackups", isDirectory: true)
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true,
                                               attributes: [.posixPermissions: 0o700])
