@@ -15,6 +15,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
 
     private var activePet: PetAsset?
     private var activeWord: ScopedDictionaryEntry?
+    private var vocabularySpeech: VocabularySpeech?
+    private var lastSpeechKind: VocabularySpeechKind = .word
+    private var lastSpeechUsesSystem = true
+
+    @MainActor private func playVocabularySpeech(_ kind: VocabularySpeechKind, forceSystem: Bool = false) {
+        guard let word = activeWord, contentView.hasVisibleVocabularyCard,
+              kind != .example || vocabularyAnswerRevealed else { return }
+        lastSpeechKind = kind
+        lastSpeechUsesSystem = forceSystem || store.settings.speechProvider != "deepseek"
+        vocabularySpeech?.toggle(entry: word.entry, kind: kind, store: store, forceSystem: forceSystem)
+    }
     private var correctionController: DictionaryCorrectionController?
 
     @MainActor @objc func correctCurrentWord() {
@@ -92,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { vocabularySpeech?.stop() }
         if let store, let window {
             store.settings.lastWindowOrigin = window.frame.origin
             store.saveSettings()
@@ -127,6 +139,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
 
         contentView = PetContentView(frame: NSRect(origin: .zero, size: size))
         contentView.delegate = self
+        MainActor.assumeIsolated {
+            let speech = VocabularySpeech()
+            vocabularySpeech = speech
+            contentView.onSpeak = { [weak self] kind in
+                MainActor.assumeIsolated { self?.playVocabularySpeech(kind) }
+            }
+            contentView.onVocabularyDismissed = { [weak speech] in
+                MainActor.assumeIsolated { speech?.stop() }
+            }
+            speech.onState = { [weak self] kind, state in self?.contentView.setSpeechState(kind, state: state) }
+            speech.onError = { [weak self] message in
+                guard let self else { return }
+                let alert = NSAlert()
+                alert.messageText = "发音未能播放"
+                alert.informativeText = message
+                alert.addButton(withTitle: self.lastSpeechUsesSystem ? "好" : "使用系统朗读")
+                if !self.lastSpeechUsesSystem { alert.addButton(withTitle: "取消") }
+                if alert.runModal() == .alertFirstButtonReturn && !self.lastSpeechUsesSystem {
+                    self.playVocabularySpeech(self.lastSpeechKind, forceSystem: true)
+                }
+            }
+        }
         contentView.canDragWindow = !store.settings.positionLocked
         contentView.applyTheme(store.settings.visualTheme)
         NotificationCenter.default.addObserver(self, selector: #selector(applyVisualTheme), name: .companionThemeDidChange, object: store)
@@ -460,6 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
     }
 
     private func clearActiveVocabularyQuestion() {
+        MainActor.assumeIsolated { vocabularySpeech?.stop() }
         exampleTranslationTask?.cancel()
         vocabularyQuestionTimer?.invalidate()
         vocabularyQuestionTimer = nil
@@ -630,6 +665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
     }
 
     @objc private func hidePet() {
+        MainActor.assumeIsolated { vocabularySpeech?.stop() }
         manualVocabularyTimer?.invalidate()
         manualVocabularyTimer = nil
         petVisibility.hide()

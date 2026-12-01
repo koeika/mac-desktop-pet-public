@@ -4,9 +4,19 @@ import NaturalLanguage
 
 enum VocabularyCardTypography {
     static func content(entry: DictionaryEntry, revealed: Bool, theme: AppVisualTheme,
-                        translationStatus: String? = nil, availableWidth: CGFloat = 364) -> NSAttributedString {
+                        translationStatus: String? = nil, availableWidth: CGFloat = 364,
+                        includeSpeech: Bool = false) -> NSAttributedString {
         let text = NSMutableAttributedString()
         let muted = NSColor(calibratedWhite: 0.45, alpha: 1)
+        func speaker(_ kind: VocabularySpeechKind) {
+            guard includeSpeech else { return }
+            let attachment = NSTextAttachment()
+            attachment.bounds = NSRect(x: 0, y: -3, width: 30, height: 20)
+            let placeholder = NSMutableAttributedString(attachment: attachment)
+            placeholder.addAttribute(NSAttributedString.Key("PetSpeech"), value: kind.rawValue,
+                                     range: NSRange(location: 0, length: placeholder.length))
+            text.insert(placeholder, at: max(0, text.length - 1))
+        }
         func append(_ value: String, font: NSFont, color: NSColor, spacing: CGFloat = 12,
                     indent: CGFloat = 0) {
             let paragraph = NSMutableParagraphStyle()
@@ -22,7 +32,7 @@ enum VocabularyCardTypography {
         let pronunciation = pronunciation(entry)
         let termWidth = (entry.term as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 25, weight: .bold)]).width
         let ipaWidth = ((pronunciation ?? "") as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5)]).width
-        if let pronunciation, termWidth + ipaWidth + 18 <= availableWidth {
+        if let pronunciation, termWidth + ipaWidth + 18 + (includeSpeech ? 30 : 0) <= availableWidth {
             append(entry.term + "   " + pronunciation, font: .systemFont(ofSize: 25, weight: .bold), color: theme.inkNSColor, spacing: 18)
             text.addAttributes([.font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: muted],
                                range: NSRange(location: (entry.term as NSString).length, length: ("   " + pronunciation as NSString).length))
@@ -32,6 +42,7 @@ enum VocabularyCardTypography {
                 append(pronunciation, font: .systemFont(ofSize: 12.5), color: muted, spacing: 18)
             }
         }
+        speaker(.word)
         guard revealed else {
             // The hidden answer must not reserve a trailing paragraph or an empty text line.
             if text.string.hasSuffix("\n") { text.deleteCharacters(in: NSRange(location: text.length - 1, length: 1)) }
@@ -67,6 +78,7 @@ enum VocabularyCardTypography {
         if let example = nonEmpty(entry.example) {
             let start = text.length
             append(example, font: .systemFont(ofSize: 14), color: theme.inkNSColor, spacing: 5)
+            speaker(.example)
             for range in highlightedRanges(term: entry.term, example: example) {
                 text.addAttribute(.foregroundColor, value: NSColor(calibratedRed: 0.86, green: 0.25, blue: 0.48, alpha: 1),
                                   range: NSRange(location: start + range.location, length: range.length))

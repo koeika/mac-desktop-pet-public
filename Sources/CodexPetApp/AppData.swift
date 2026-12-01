@@ -26,6 +26,9 @@ struct AppSettings: Codable {
     var openAIModel: String = "gpt-5.2"
     var deepSeekModel: String = DeepSeekConfiguration.defaultModel
     var deepSeekBaseURL: String = "https://api.deepseek.com"
+    var speechProvider: String = "system"
+    var speechEnglishLanguage: String = "en-US"
+    var deepSeekSpeechVoice: String = "stella"
     var dailyVocabularyLimit: Int = 10
     var dailyVocabularyUnlimited = false
     var dailyNewVocabularyUnlimited = false
@@ -61,6 +64,7 @@ struct AppSettings: Codable {
         case openAIModel
         case deepSeekModel
         case deepSeekBaseURL
+        case speechProvider, speechEnglishLanguage, deepSeekSpeechVoice
         case dailyVocabularyLimit
         case dailyVocabularyUnlimited, dailyNewVocabularyUnlimited, vocabularyMinimumIntervalMinutes
         case lastAutomaticVocabularyDate
@@ -91,6 +95,10 @@ struct AppSettings: Codable {
         openAIModel = try container.decodeIfPresent(String.self, forKey: .openAIModel) ?? "gpt-5.2"
         deepSeekModel = try container.decodeIfPresent(String.self, forKey: .deepSeekModel) ?? DeepSeekConfiguration.defaultModel
         deepSeekBaseURL = try container.decodeIfPresent(String.self, forKey: .deepSeekBaseURL) ?? "https://api.deepseek.com"
+        let provider = try container.decodeIfPresent(String.self, forKey: .speechProvider)
+        speechProvider = provider == "deepseek" ? "deepseek" : "system"
+        speechEnglishLanguage = try container.decodeIfPresent(String.self, forKey: .speechEnglishLanguage) == "en-GB" ? "en-GB" : "en-US"
+        deepSeekSpeechVoice = try container.decodeIfPresent(String.self, forKey: .deepSeekSpeechVoice) == "tide" ? "tide" : "stella"
         dailyVocabularyUnlimited = try container.decodeIfPresent(Bool.self, forKey: .dailyVocabularyUnlimited) ?? false
         dailyNewVocabularyUnlimited = try container.decodeIfPresent(Bool.self, forKey: .dailyNewVocabularyUnlimited) ?? false
         vocabularyMinimumIntervalMinutes = max(1, try container.decodeIfPresent(Int.self, forKey: .vocabularyMinimumIntervalMinutes) ?? 5)

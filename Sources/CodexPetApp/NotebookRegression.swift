@@ -5,6 +5,7 @@ import SwiftUI
 // The release binary can run this isolated check on Macs with Command Line Tools but no XCTest.
 enum NotebookRegression {
     @MainActor static func runEnrichment() async throws {
+        try await VocabularySpeechRegression.run()
         try await DictionaryCorrectionRegression.run()
         try await LibraryBrowserRegression.run()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

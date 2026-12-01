@@ -926,6 +926,37 @@ struct DictionaryTab: View {
     private var connectionPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                Label("单词发音", systemImage: "speaker.wave.2").font(.headline)
+                Picker("发音来源", selection: Binding(get: { store.settings.speechProvider }, set: {
+                    store.objectWillChange.send(); store.settings.speechProvider = $0; store.saveSettings()
+                })) {
+                    Text("系统朗读（默认）").tag("system")
+                    Text("DeepSeek 语音").tag("deepseek")
+                }.frame(maxWidth: 360)
+                if store.settings.speechProvider == "system" {
+                    Picker("英语口音", selection: Binding(get: { store.settings.speechEnglishLanguage }, set: {
+                        store.objectWillChange.send(); store.settings.speechEnglishLanguage = $0; store.saveSettings()
+                    })) {
+                        Text("美音").tag("en-US"); Text("英音").tag("en-GB")
+                    }.frame(maxWidth: 360)
+                    Text("使用已安装的系统语音；缺少语音时请先在 macOS 设置中下载。日语优先使用词条假名。").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Picker("音色", selection: Binding(get: { store.settings.deepSeekSpeechVoice }, set: {
+                        store.objectWillChange.send(); store.settings.deepSeekSpeechVoice = $0; store.saveSettings()
+                    })) {
+                        Text("Stella · 女声").tag("stella"); Text("Tide · 男声").tag("tide")
+                    }.frame(maxWidth: 360)
+                    Text("点击喇叭才将当前单词或例句发送至已配置的 DeepSeek 服务，按服务规则计费。音频缓存最多 128 条，重复播放使用缓存；不标注英美口音。").font(.caption).foregroundStyle(.secondary)
+                }
+                Button("清除语音缓存", systemImage: "trash") {
+                    Task { @MainActor in
+                        do {
+                            try await SpeechAudioCache.shared.clear(store.rootURL.appendingPathComponent("SpeechCache", isDirectory: true))
+                            importSuccess = "语音缓存已清除，词库和学习记录未改变。"
+                        } catch { importError = error.localizedDescription }
+                    }
+                }
+                Divider()
                 Label("Chrome 浏览器收藏", systemImage: "globe").font(.headline)
                 Text("127.0.0.1:\(String(store.settings.serverPort))").font(.body.monospaced())
                 HStack {

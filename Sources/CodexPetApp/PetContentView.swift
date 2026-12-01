@@ -30,6 +30,25 @@ private final class PetTextDocument: NSView {
 }
 
 final class PetContentView: NSView {
+    var onSpeak: ((VocabularySpeechKind) -> Void)?
+    var onVocabularyDismissed: (() -> Void)?
+    private let wordSpeechButton = PetActionButton()
+    private let exampleSpeechButton = PetActionButton()
+    private let speechSpinner = NSProgressIndicator()
+
+    func setSpeechState(_ kind: VocabularySpeechKind?, state: VocabularySpeechState) {
+        for (button, value) in [(wordSpeechButton, VocabularySpeechKind.word), (exampleSpeechButton, .example)] {
+            let active = kind == value && state != .idle
+            button.image = NSImage(systemSymbolName: active ? "stop.fill" : "speaker.wave.2", accessibilityDescription: nil)
+            button.toolTip = active ? "停止朗读" : (value == .word ? "朗读单词" : "朗读例句")
+            button.setAccessibilityLabel(button.toolTip)
+        }
+        speechSpinner.isHidden = state != .loading
+        if state == .loading { speechSpinner.startAnimation(nil) } else { speechSpinner.stopAnimation(nil) }
+    }
+
+    @objc private func speakWord() { onSpeak?(.word) }
+    @objc private func speakExample() { onSpeak?(.example) }
     weak var delegate: PetContentViewDelegate?
     var canDragWindow = true
     var onPresentationChange: (() -> Void)?
@@ -246,6 +265,7 @@ final class PetContentView: NSView {
         defer { presentationUpdateDepth -= 1; notifyPresentationChange() }
         bubbleHideTimer?.invalidate()
         progressStack.clear()
+        onVocabularyDismissed?()
         messagePresentation = presentation
         bubbleView.style = showActions ? .vocabulary : presentation == .compact ? .feedback : .notification
         vocabularyEntry = nil
@@ -300,6 +320,7 @@ final class PetContentView: NSView {
     }
 
     func hideBubble(animated: Bool, preservingProgress: Bool = false) {
+        onVocabularyDismissed?()
         if !preservingProgress { progressStack.clear() }
         vocabularyLayoutKey = nil
         lockedVocabularySize = nil
@@ -612,6 +633,18 @@ final class PetContentView: NSView {
         vocabularyTextView.isVerticallyResizable = false
         vocabularyTextView.isHidden = true
         bodyDocument.addSubview(vocabularyTextView)
+        for (button, action) in [(wordSpeechButton, #selector(speakWord)), (exampleSpeechButton, #selector(speakExample))] {
+            button.isBordered = false
+            button.imagePosition = .imageOnly
+            button.target = self; button.action = action
+            button.isHidden = true
+            vocabularyTextView.addSubview(button)
+        }
+        speechSpinner.style = .spinning
+        speechSpinner.controlSize = .small
+        speechSpinner.isDisplayedWhenStopped = false
+        bubbleView.addSubview(speechSpinner)
+        setSpeechState(nil, state: .idle)
         contextPanel.wantsLayer = true
         contextPanel.layer?.cornerRadius = 6
         contextTextView.isEditable = false
@@ -791,7 +824,8 @@ final class PetContentView: NSView {
         vocabularyTextView.isHidden = false
         vocabularyTextView.textStorage?.setAttributedString(VocabularyCardTypography.content(entry: entry,
             revealed: vocabularyRevealed, theme: visualTheme, translationStatus: translationStatus,
-            availableWidth: (lockedVocabularySize?.width ?? min(CompanionVisualMetrics.wordMaxWidth, max(280, bounds.width - 24))) - 48))
+            availableWidth: (lockedVocabularySize?.width ?? min(CompanionVisualMetrics.wordMaxWidth, max(280, bounds.width - 24))) - 48,
+            includeSpeech: onSpeak != nil))
         let hint = entry.hint?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         contextPanel.isHidden = !vocabularyRevealed || hint.isEmpty
         contextPanel.layer?.backgroundColor = (visualTheme == .comic ? NSColor(calibratedWhite: 0.96, alpha: 1) : visualTheme.washNSColor).cgColor
@@ -837,6 +871,21 @@ final class PetContentView: NSView {
         bodyScroll.isHidden = false
         vocabularyTextView.frame = NSRect(x: 0, y: 0, width: innerWidth, height: textHeight)
         vocabularyTextView.textContainer?.containerSize = NSSize(width: innerWidth, height: .greatestFiniteMagnitude)
+        wordSpeechButton.isHidden = true; exampleSpeechButton.isHidden = true
+        if let manager = vocabularyTextView.layoutManager, let container = vocabularyTextView.textContainer {
+            manager.ensureLayout(for: container)
+            vocabularyTextView.attributedString().enumerateAttribute(NSAttributedString.Key("PetSpeech"),
+                in: NSRange(location: 0, length: vocabularyTextView.attributedString().length)) { value, range, _ in
+                guard let value = value as? String else { return }
+                let button = value == "word" ? wordSpeechButton : exampleSpeechButton
+                let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
+                button.frame = NSRect(x: rect.minX + 2, y: rect.minY, width: 26, height: 20)
+                button.isHidden = false
+            }
+        }
+        speechSpinner.frame = NSRect(x: width - 40, y: height - 35, width: 14, height: 14)
+        kickerLabel.frame.size.width = innerWidth - 22
         contextPanel.frame = NSRect(x: 0, y: textHeight + 10, width: innerWidth, height: contextHeight)
         contextTextView.frame = NSRect(x: 12, y: 12, width: innerWidth - 24, height: max(0, contextHeight - 24))
         contextTextView.textContainer?.containerSize = NSSize(width: innerWidth - 24, height: .greatestFiniteMagnitude)
