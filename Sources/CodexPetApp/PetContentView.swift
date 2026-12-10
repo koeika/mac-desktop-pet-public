@@ -29,7 +29,35 @@ private final class PetTextDocument: NSView {
     override var isFlipped: Bool { true }
 }
 
+private final class PetBubbleDragHandle: NSView {
+    weak var owner: PetContentView?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { owner?.beginWindowDrag(event, fromPet: false) }
+    override func mouseDragged(with event: NSEvent) { owner?.mouseDragged(with: event) }
+    override func mouseUp(with event: NSEvent) { owner?.mouseUp(with: event) }
+    override func resetCursorRects() {
+        if owner?.canDragWindow == true { addCursorRect(bounds, cursor: .openHand) }
+    }
+}
+
 final class PetContentView: NSView {
+    private let bubbleDragHandle = PetBubbleDragHandle()
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.size != newSize
+        super.setFrameSize(newSize)
+        if changed {
+            lockedVocabularySize = nil
+            if vocabularyEntry != nil { renderVocabularyText() }
+            needsLayout = true
+        }
+    }
+
+    fileprivate func beginWindowDrag(_ event: NSEvent, fromPet: Bool) {
+        dragStartPoint = window?.convertPoint(toScreen: event.locationInWindow)
+        dragWindowOrigin = window?.frame.origin
+        clickStartedOnPet = fromPet
+        didDrag = false
+    }
     var onSpeak: ((VocabularySpeechKind) -> Void)?
     var onVocabularyDismissed: (() -> Void)?
     private let wordSpeechButton = PetActionButton()
@@ -266,6 +294,7 @@ final class PetContentView: NSView {
         bubbleHideTimer?.invalidate()
         progressStack.clear()
         onVocabularyDismissed?()
+        bubbleDragHandle.isHidden = true
         messagePresentation = presentation
         bubbleView.style = showActions ? .vocabulary : presentation == .compact ? .feedback : .notification
         vocabularyEntry = nil
@@ -474,10 +503,7 @@ final class PetContentView: NSView {
             presentPetMenu(with: event)
             return
         }
-        dragStartPoint = window?.convertPoint(toScreen: event.locationInWindow)
-        dragWindowOrigin = window?.frame.origin
-        clickStartedOnPet = petContainer.frame.contains(event.locationInWindow)
-        didDrag = false
+        beginWindowDrag(event, fromPet: true)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -543,7 +569,10 @@ final class PetContentView: NSView {
         if hypot(delta.x, delta.y) > 4 {
             didDrag = true
         }
-        window.setFrameOrigin(NSPoint(x: dragWindowOrigin.x + delta.x, y: dragWindowOrigin.y + delta.y))
+        let proposed = NSRect(origin: NSPoint(x: dragWindowOrigin.x + delta.x, y: dragWindowOrigin.y + delta.y), size: window.frame.size)
+        let main = NSScreen.main?.visibleFrame ?? proposed
+        let adjusted = PetWindowPlacement.constrained(proposed, screens: NSScreen.screens.map(\.visibleFrame), main: main)
+        window.setFrame(adjusted, display: true)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -578,6 +607,10 @@ final class PetContentView: NSView {
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
+        bubbleDragHandle.owner = self
+        bubbleDragHandle.toolTip = "拖动词卡顶部可移动桌宠"
+        bubbleDragHandle.setAccessibilityLabel("移动词卡")
+        bubbleView.addSubview(bubbleDragHandle)
 
         bubbleView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bubbleView)
@@ -903,6 +936,10 @@ final class PetContentView: NSView {
         }
         if revealButton.isHidden { skipButton.frame = NSRect(x: (width - 112) / 2, y: 28, width: 112, height: 24) }
         bubbleView.needsDisplay = true
+        bubbleDragHandle.frame = NSRect(x: 12, y: height - 46, width: width - 24, height: 40)
+        bubbleDragHandle.isHidden = false
+        bubbleView.addSubview(bubbleDragHandle, positioned: .above, relativeTo: nil)
+        lockedVocabularySize = bubbleView.frame.size
     }
 
     private func setBodyText(_ text: String, alignment: NSTextAlignment, presentation: BubblePresentation) {

@@ -188,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
         menu.addItem(NSMenuItem(title: "打开配置中心...", action: #selector(showSettingsCenter), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "显示 \(AppBrand.displayName)", action: #selector(showPet), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "移回屏幕内", action: #selector(recoverPetWindow), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "隐藏 \(AppBrand.displayName)", action: #selector(hidePet), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "仅在单词卡出现时显示宠物", action: #selector(toggleVocabularyOnlyPet), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
@@ -319,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
 
         let state = behaviorEngine.tick(
             deltaTime: 0.08,
-            bounds: screenFrame,
+            bounds: screenFrame.insetBy(dx: 8, dy: 8),
             petSize: window.frame.size,
             preferredAction: preferredAction,
             speedMultiplier: store.settings.movementSpeedMultiplier
@@ -662,6 +663,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PetContentViewDelegate
     @objc private func showPet() {
         petVisibility.show()
         if store.settings.petOnlyWithVocabulary { requestVocabularyNow() }
+    }
+
+    @objc private func recoverPetWindow() {
+        guard let main = NSScreen.main?.visibleFrame else { return }
+        let frame = PetWindowPlacement.frame(savedOrigin: nil, screens: NSScreen.screens.map(\.visibleFrame), main: main)
+        window.setFrame(frame, display: true)
+        behaviorEngine.snap(to: frame.origin)
+        store.settings.lastWindowOrigin = frame.origin
+        store.saveSettings()
+        petVisibility.show()
     }
 
     @objc private func hidePet() {

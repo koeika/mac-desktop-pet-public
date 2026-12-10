@@ -78,6 +78,7 @@ enum NotebookRegression {
         try await LearningPlanRegression.run()
         precondition(AppBrand.displayName == "PetPetKnows")
         try SettingsRedesignRegression.run()
+        try PetWindowBoundsRegression.run()
         try await PetVisibilityRegression.run()
         try VocabularyCardRegression.run()
         try CompanionProgressRegression.run()
